@@ -2542,13 +2542,130 @@ export async function deleteReception(receptionId: string, auditUserId?: string)
         })
         .filter((id): id is bigint => id !== null);
 
-      if (childTransactionIds.length > 0) {
-        await manager.getRepository(Transaction).softDelete({ id: In(childTransactionIds) });
-      }
-
       const childReceptionPackIds = relations
         .map((relation) => relation.childReceptionPackId)
         .filter((id): id is number => typeof id === 'number');
+
+      // Liberar de los pallets las bandejas/packs de esta recepción y dejar el movimiento
+      // en el historial del pallet. Se hace antes de borrar packs y relaciones, y el
+      // movimiento NO se enlaza a la recepción para que no se elimine junto con ella.
+      {
+        const packRepo = manager.getRepository(ReceptionPack);
+        const allPackIds = new Set<number>(childReceptionPackIds);
+        const ownPacks = await packRepo.find({ where: { receptionTransactionId: receptionId } });
+        ownPacks.forEach((p) => allPackIds.add(p.id));
+
+        const packs = allPackIds.size > 0 ? await packRepo.find({ where: { id: In([...allPackIds]) } }) : [];
+        const packById = new Map(packs.map((p) => [String(p.id), p]));
+
+        if (packById.size > 0) {
+          const pallets = await manager.getRepository(Pallet).find({ where: { deletedAt: IsNull() } });
+          const affectedPallets = pallets.filter(
+            (pallet) =>
+              Array.isArray(pallet.metadata) &&
+              pallet.metadata.some((item) => packById.has(String(item.receptionPackId)))
+          );
+
+          const dispatched = affectedPallets.find((pallet) => pallet.status === PalletStatus.DISPATCHED);
+          if (dispatched) {
+            throw new Error(
+              `No se puede eliminar la recepción: el pallet ${dispatched.id} ya fue despachado con bandejas de esta recepción.`
+            );
+          }
+
+          if (affectedPallets.length > 0) {
+            const releaseUser = await resolveUser(manager, resolvedAuditUserId);
+            const nowIso = new Date().toISOString();
+            const touchedPalletIds: number[] = [];
+
+            for (const pallet of affectedPallets) {
+              const currentMetadata = (pallet.metadata ?? []) as PalletTrayAssignment[];
+              const removedLines = currentMetadata.filter((item) => packById.has(String(item.receptionPackId)));
+              const remainingLines = currentMetadata.filter((item) => !packById.has(String(item.receptionPackId)));
+              const traysRemoved = removedLines.reduce((sum, item) => sum + normalizeNumber(item.quantity, 0), 0);
+
+              const traysBefore = normalizeNumber(pallet.traysQuantity, 0);
+              const traysAfter = Math.max(0, traysBefore - traysRemoved);
+              const statusBefore = pallet.status;
+
+              pallet.traysQuantity = traysAfter;
+              pallet.metadata = remainingLines.length ? (remainingLines as PalletMetadata) : null;
+              if (traysAfter === 0) {
+                pallet.status = PalletStatus.AVAILABLE;
+              } else if (pallet.status === PalletStatus.FULL && pallet.capacity && traysAfter < pallet.capacity) {
+                pallet.status = PalletStatus.AVAILABLE;
+              }
+              await manager.save(Pallet, pallet);
+              touchedPalletIds.push(pallet.id);
+
+              const releaseTransaction = await manager.save(
+                Transaction,
+                manager.create(Transaction, {
+                  type: TransactionType.PALLET_TRAY_RELEASE,
+                  direction: TransactionDirection.OUT,
+                  unit: TransactionUnit.TRAY,
+                  amount: Number(traysRemoved.toFixed(2)),
+                  seasonId: reception.seasonId,
+                  producerId: reception.producerId,
+                  userId: releaseUser.id,
+                  metadata: ({
+                    receptionTransactionId: receptionId,
+                    receptionFolio: (reception as any).folio ?? null,
+                    palletId: pallet.id,
+                    packs: removedLines.map((item) => ({
+                      receptionPackId: item.receptionPackId,
+                      trayId: item.trayId,
+                      trayLabel: packById.get(String(item.receptionPackId))?.trayLabel ?? null,
+                      quantity: item.quantity,
+                    })),
+                    traysReleased: traysRemoved,
+                    palletTraysBefore: traysBefore,
+                    palletTraysAfter: traysAfter,
+                    reason: 'Recepción de origen eliminada',
+                    operation: 'receptionDeleted',
+                    performedBy: releaseUser.id,
+                    performedByName: releaseUser.name,
+                    performedAt: nowIso,
+                  } as any),
+                })
+              );
+
+              await manager.insert(Audit, {
+                entityName: 'Pallet',
+                entityId: String(pallet.id),
+                userId: releaseUser.id,
+                action: AuditActionType.UPDATE,
+                description: `Pallet ${pallet.id}: se liberaron ${traysRemoved} bandejas porque la recepción ${receptionId} fue eliminada.`,
+                oldValues: { traysQuantity: traysBefore, status: statusBefore } as any,
+                newValues: {
+                  traysQuantity: traysAfter,
+                  status: pallet.status,
+                  action: 'RECEPTION_DELETED_RELEASE',
+                  receptionTransactionId: receptionId,
+                  releaseTransactionId: String(releaseTransaction.id),
+                } as any,
+                changes: {
+                  fields: {
+                    traysQuantity: { oldValue: traysBefore, newValue: traysAfter },
+                    ...(statusBefore !== pallet.status
+                      ? { status: { oldValue: statusBefore, newValue: pallet.status } }
+                      : {}),
+                  },
+                  summary: `Liberación de bandejas por eliminación de recepción ${receptionId}`,
+                  changeCount: statusBefore !== pallet.status ? 2 : 1,
+                } as any,
+                createdAt: new Date(),
+              });
+            }
+
+            await syncPalletsPacksNetWeight(manager, touchedPalletIds);
+          }
+        }
+      }
+
+      if (childTransactionIds.length > 0) {
+        await manager.getRepository(Transaction).softDelete({ id: In(childTransactionIds) });
+      }
 
       if (childReceptionPackIds.length > 0) {
         await manager.getRepository(ReceptionPack).delete({ id: In(childReceptionPackIds) });
