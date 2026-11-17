@@ -504,7 +504,8 @@ export async function updateDispatchPallets(
     const metadata = (transaction.metadata as DispatchMetadata) || {};
     const oldTotalNetWeight = metadata.sale?.totalNetWeight || 0;
     const oldTotalAmount = metadata.sale?.totalAmount || 0;
-    
+    const oldPallets = metadata.pallets || [];
+
     const normalizedPallets = pallets.map((pallet) => {
       const trayWeight = pallet.trayWeight ?? 0;
       const trayMass = trayWeight * (pallet.trayCount ?? 0);
@@ -548,12 +549,41 @@ export async function updateDispatchPallets(
 
     await db.getRepository(Transaction).save(transaction);
 
-    // Persist neto despacho on each pallet entity
+    // Persistir en cada pallet el neto despachado y, si cambiaron las bandejas en el despacho,
+    // reflejar ese cambio en el inventario del pallet para que no queden desfasados.
+    const trayChanges: string[] = [];
     for (const pallet of normalizedPallets) {
       if (pallet.palletId == null) continue;
-      await db.getRepository(Pallet).update(pallet.palletId, {
+
+      const palletUpdate: Partial<Pallet> = {
         dispatchWeight: Number((pallet.netWeight ?? 0).toFixed(3)),
-      });
+      };
+
+      const previous = oldPallets.find((old) => old.palletId === pallet.palletId);
+      const trayChanged = previous && (previous.trayId ?? null) !== (pallet.trayId ?? null);
+      const countChanged = previous && Number(previous.trayCount ?? 0) !== Number(pallet.trayCount ?? 0);
+
+      if (trayChanged || countChanged) {
+        palletUpdate.trayId = pallet.trayId ?? null as any;
+        palletUpdate.traysQuantity = pallet.trayCount;
+        trayChanges.push(
+          `Pallet #${pallet.palletId}: ${previous?.trayLabel ?? previous?.trayId ?? 'sin bandeja'} x${previous?.trayCount ?? 0} → ${pallet.trayLabel ?? pallet.trayId ?? 'sin bandeja'} x${pallet.trayCount}`
+        );
+      }
+
+      await db.getRepository(Pallet).update(pallet.palletId, palletUpdate);
+    }
+
+    if (trayChanges.length > 0) {
+      const trayHistory = {
+        date: new Date().toISOString(),
+        userId: sessionUserId,
+        userName: sessionUserName || 'Usuario',
+        action: 'Cambio de bandejas en pallets',
+        details: trayChanges.join('; '),
+      };
+      transaction.metadata = { ...metadata, history: [...(metadata.history || []), trayHistory] } as any;
+      await db.getRepository(Transaction).save(transaction);
     }
 
     // Registrar auditoría de actualización
