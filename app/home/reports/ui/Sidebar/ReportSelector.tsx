@@ -15,6 +15,12 @@ const reports: Array<{
   icon: string;
 }> = [
   {
+    id: 'receptions',
+    name: 'Recepciones',
+    description: 'Kg, calidad, productores y pagos',
+    icon: 'inventory_2',
+  },
+  {
     id: 'season-operations',
     name: 'Temporada',
     description: 'Kg in / bodega / out y CLP pendiente',

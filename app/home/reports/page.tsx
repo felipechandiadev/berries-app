@@ -11,7 +11,8 @@ export type ReportType =
   | 'producer-ledger'
   | 'warehouse-status'
   | 'settlements-advances'
-  | 'sales-clients';
+  | 'sales-clients'
+  | 'receptions';
 
 const VALID_REPORTS: ReportType[] = [
   'season-operations',
@@ -19,6 +20,7 @@ const VALID_REPORTS: ReportType[] = [
   'warehouse-status',
   'settlements-advances',
   'sales-clients',
+  'receptions',
 ];
 
 function parseReport(value: string | null): ReportType {

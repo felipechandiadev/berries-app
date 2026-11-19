@@ -36,6 +36,11 @@ export default function ReportsLayout({
 
         <div className="flex-1 overflow-y-auto">
           <div className="space-y-6 p-6">
+            {selectedReport === 'receptions' ? (
+              <p className="rounded-lg bg-[color:var(--dash-soft,#F0F2EA)] p-3 text-xs text-gray-600">
+                El rango de fechas y los filtros de Recepciones se eligen en el panel del reporte.
+              </p>
+            ) : (
             <div>
               <h3 className="mb-3 text-sm font-medium text-gray-900">Filtros</h3>
               <label className="mb-2 block text-sm font-medium text-gray-700">Tipo de período</label>
@@ -79,6 +84,7 @@ export default function ReportsLayout({
                 )}
               </div>
             </div>
+            )}
 
             <ReportSelector selectedReport={selectedReport} onReportChange={onReportChange} />
           </div>
