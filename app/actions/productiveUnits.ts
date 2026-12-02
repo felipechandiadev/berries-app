@@ -1,6 +1,7 @@
 'use server';
 
 import { ProductiveUnit } from '../../data/entities/ProductiveUnit';
+import { Producer } from '../../data/entities/Producer';
 import { getDb } from '../../data/db';
 import { revalidatePath } from 'next/cache';
 import { IsNull } from 'typeorm';
@@ -380,6 +381,111 @@ export async function deleteProductiveUnit(id: string): Promise<ActionResult> {
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Error al eliminar unidad productiva',
+    };
+  }
+}
+
+interface ProducerAssignmentResult {
+  success: boolean;
+  error?: string;
+  message?: string;
+  /** Unidad previa del productor, si se movió desde otra. */
+  previousUnitName?: string;
+}
+
+/**
+ * Assign a producer to a productive unit (moves it if it belonged to another one)
+ */
+export async function addProducerToUnit(
+  unitId: string,
+  producerId: string
+): Promise<ProducerAssignmentResult> {
+  try {
+    if (!unitId?.trim() || !producerId?.trim()) {
+      return { success: false, error: 'Unidad y productor son requeridos' };
+    }
+
+    const db = await getDb();
+    const unit = await db.getRepository(ProductiveUnit).findOne({
+      where: { id: unitId, deletedAt: IsNull() },
+    });
+    if (!unit) {
+      return { success: false, error: 'Unidad productiva no encontrada' };
+    }
+
+    const producerRepo = db.getRepository(Producer);
+    const producer = await producerRepo.findOne({
+      where: { id: producerId, deletedAt: IsNull() },
+      relations: ['productiveUnit'],
+    });
+    if (!producer) {
+      return { success: false, error: 'Productor no encontrado' };
+    }
+
+    if (producer.productiveUnitId === unitId) {
+      return { success: false, error: 'El productor ya pertenece a esta unidad' };
+    }
+
+    const previousUnitName = producer.productiveUnitId
+      ? producer.productiveUnit?.name || undefined
+      : undefined;
+
+    await producerRepo.update({ id: producerId }, { productiveUnitId: unitId });
+
+    revalidatePath('/home/productiveManagement/productiveUnits');
+    revalidatePath('/home/productiveManagement/producers');
+
+    return {
+      success: true,
+      previousUnitName,
+      message: previousUnitName
+        ? `Productor movido desde "${previousUnitName}"`
+        : 'Productor agregado a la unidad',
+    };
+  } catch (error) {
+    console.error('[addProducerToUnit] Error:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Error al agregar productor a la unidad',
+    };
+  }
+}
+
+/**
+ * Remove a producer from a productive unit (the producer itself is kept)
+ */
+export async function removeProducerFromUnit(
+  unitId: string,
+  producerId: string
+): Promise<ProducerAssignmentResult> {
+  try {
+    if (!unitId?.trim() || !producerId?.trim()) {
+      return { success: false, error: 'Unidad y productor son requeridos' };
+    }
+
+    const db = await getDb();
+    const producerRepo = db.getRepository(Producer);
+    const producer = await producerRepo.findOne({
+      where: { id: producerId, deletedAt: IsNull() },
+    });
+    if (!producer) {
+      return { success: false, error: 'Productor no encontrado' };
+    }
+    if (producer.productiveUnitId !== unitId) {
+      return { success: false, error: 'El productor no pertenece a esta unidad' };
+    }
+
+    await producerRepo.update({ id: producerId }, { productiveUnitId: null as unknown as string });
+
+    revalidatePath('/home/productiveManagement/productiveUnits');
+    revalidatePath('/home/productiveManagement/producers');
+
+    return { success: true, message: 'Productor quitado de la unidad' };
+  } catch (error) {
+    console.error('[removeProducerFromUnit] Error:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Error al quitar productor de la unidad',
     };
   }
 }
