@@ -248,6 +248,9 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
             type="number"
             value={value}
             onChange={handleInputChange}
+            // Evita que la rueda del mouse cambie el valor: al perder el foco,
+            // el scroll sigue moviendo la página en lugar del número.
+            onWheel={(e) => e.currentTarget.blur()}
             min={min}
             max={max}
             step={allowFloat ? step : step}
