@@ -11,6 +11,7 @@ import {
   getReceptionPrintData,
   type ReceptionGridRow,
   type ReceptionsGridFilters,
+  type ReceptionsGridTotals,
 } from '@/app/actions/receptions';
 import { exportReceptionsToExcel } from '@/lib/excelExport';
 import { formatAuditDate } from '@/lib/dateTimeUtils';
@@ -22,6 +23,7 @@ import PrintMultipackReceptionDialog from '@/app/home/receptions/multipack/ui/Pr
 import type { ReceptionDataSnapshot } from '@/app/home/receptions/simple/ui/TransactionData';
 import Badge from '@/app/baseComponents/Badge/Badge';
 import { Button } from '@/app/baseComponents/Button/Button';
+import ReceptionsDateBar from './components/ReceptionsDateBar';
 
 type SortDirection = 'ASC' | 'DESC';
 
@@ -49,6 +51,9 @@ interface ReceptionsGridProps {
   currentSortField?: string;
   currentSearch?: string;
   currentFilters?: string;
+  totals?: ReceptionsGridTotals;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 export default function ReceptionsGrid({
@@ -59,6 +64,9 @@ export default function ReceptionsGrid({
   currentSortField,
   currentSearch,
   currentFilters,
+  totals,
+  dateFrom,
+  dateTo,
 }: ReceptionsGridProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -106,6 +114,8 @@ export default function ReceptionsGrid({
       const exportFilters: ReceptionsGridFilters = {
         search,
         filters: filtersParam,
+        dateFrom: searchParams.get('dateFrom') || undefined,
+        dateTo: searchParams.get('dateTo') || undefined,
         sortBy: sortField,
         sortOrder: sort.toLowerCase() as 'asc' | 'desc',
         filtration: !!filtersParam,
@@ -422,6 +432,7 @@ export default function ReceptionsGrid({
 
   return (
     <div >
+      <ReceptionsDateBar dateFrom={dateFrom} dateTo={dateTo} totals={totals} />
       <DataGrid
         columns={columns}
         rows={initialData}
