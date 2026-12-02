@@ -1,6 +1,6 @@
 'use server';
 
-import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, SelectQueryBuilder } from 'typeorm';
 import { getDb } from '../../data/db';
 import { nextFolio } from '../../lib/folio';
 import { Transaction, TransactionDirection, TransactionType, TransactionUnit, TransactionMetadata } from '../../data/entities/Transaction';
@@ -1491,11 +1491,22 @@ export interface ReceptionsGridFilters {
   search?: string;
   filtration?: boolean;
   filters?: string;
+  dateFrom?: string;
+  dateTo?: string;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc' | 'ASC' | 'DESC';
 }
 
+export interface ReceptionsGridTotals {
+  receptions: number;
+  totalTrays: number;
+  grossWeightKg: number;
+  netWeightKg: number;
+  totalCLP: number;
+}
+
 export interface ReceptionsGridResponse {
+  totals?: ReceptionsGridTotals;
   data: ReceptionGridRow[];
   total: number;
   pages: number;
@@ -1597,6 +1608,88 @@ const formatReceptionRow = (raw: RawReceptionRow): ReceptionGridRow => {
   };
 };
 
+const jsonPackField = (field: 'varietyName' | 'formatName') =>
+  normalizeSqlExpression(`JSON_EXTRACT(tx.metadata, '$.packs[*].${field}')`);
+
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function applyReceptionFilters(
+  query: SelectQueryBuilder<Transaction>,
+  filters?: ReceptionsGridFilters
+) {
+  if (filters?.filtration && filters.filters) {
+    const columnFilters = parseColumnFilters(filters.filters, RECEPTION_FILTERABLE_FIELDS);
+
+    columnFilters.forEach((filter, index) => {
+      const paramName = `colFilter${index}`;
+      const like = `%${normalizeString(filter.value)}%`;
+
+      if (filter.column === 'folio') {
+        query.andWhere(`CAST(tx.folio AS CHAR) LIKE :${paramName}`, {
+          [paramName]: `%${filter.value}%`,
+        });
+        return;
+      }
+
+      if (NUMERIC_COLUMN_SQL_MAP[filter.column]) {
+        const numericValue = Number(filter.value);
+        if (!Number.isNaN(numericValue)) {
+          query.andWhere(`${NUMERIC_COLUMN_SQL_MAP[filter.column]} = :${paramName}`, {
+            [paramName]: numericValue,
+          });
+        }
+        return;
+      }
+
+      if (filter.column === 'producerName') {
+        query.andWhere(`${normalizeSqlExpression(JSON_PRODUCER)} LIKE :${paramName}`, { [paramName]: like });
+      } else if (filter.column === 'guideNumber') {
+        query.andWhere(`${normalizeSqlExpression(JSON_GUIDE)} LIKE :${paramName}`, { [paramName]: like });
+      } else if (filter.column === 'varieties') {
+        query.andWhere(`${jsonPackField('varietyName')} LIKE :${paramName}`, { [paramName]: like });
+      } else if (filter.column === 'formats') {
+        query.andWhere(`${jsonPackField('formatName')} LIKE :${paramName}`, { [paramName]: like });
+      }
+    });
+  }
+
+  if (filters?.search?.trim()) {
+    const normalizedSearch = `%${normalizeString(filters.search.trim())}%`;
+    query.andWhere(
+      `(${normalizeSqlExpression(JSON_PRODUCER)} LIKE :search OR ${normalizeSqlExpression(JSON_GUIDE)} LIKE :search OR CAST(tx.folio AS CHAR) LIKE :search OR ${normalizeSqlExpression('producer.dni')} LIKE :search OR ${jsonPackField('varietyName')} LIKE :search)`,
+      { search: normalizedSearch }
+    );
+  }
+
+  if (filters?.dateFrom && DATE_KEY_REGEX.test(filters.dateFrom)) {
+    query.andWhere('tx.createdAt >= :dateFrom', { dateFrom: `${filters.dateFrom} 00:00:00` });
+  }
+  if (filters?.dateTo && DATE_KEY_REGEX.test(filters.dateTo)) {
+    query.andWhere('tx.createdAt <= :dateTo', { dateTo: `${filters.dateTo} 23:59:59.999` });
+  }
+}
+
+async function computeReceptionsTotals(
+  query: SelectQueryBuilder<Transaction>
+): Promise<ReceptionsGridTotals> {
+  const raw = await query
+    .clone()
+    .select('COUNT(*)', 'receptions')
+    .addSelect(`SUM(${NUMERIC_COLUMN_SQL_MAP.totalTrays})`, 'totalTrays')
+    .addSelect(`SUM(${NUMERIC_COLUMN_SQL_MAP.grossWeightKg})`, 'grossWeightKg')
+    .addSelect(`SUM(${NUMERIC_COLUMN_SQL_MAP.netWeightKg})`, 'netWeightKg')
+    .addSelect(`SUM(${NUMERIC_COLUMN_SQL_MAP.totalCLP})`, 'totalCLP')
+    .getRawOne<Record<string, string | number | null>>();
+
+  return {
+    receptions: Number(raw?.receptions ?? 0),
+    totalTrays: Number(raw?.totalTrays ?? 0),
+    grossWeightKg: Number(raw?.grossWeightKg ?? 0),
+    netWeightKg: Number(raw?.netWeightKg ?? 0),
+    totalCLP: Number(raw?.totalCLP ?? 0),
+  };
+}
+
 export async function getReceptionsGridData(
   filters?: ReceptionsGridFilters
 ): Promise<ReceptionsGridResponse> {
@@ -1612,65 +1705,10 @@ export async function getReceptionsGridData(
 
     const query = buildReceptionsBaseQuery(dataSource);
 
-    if (filters?.filtration && filters.filters) {
-      const columnFilters = parseColumnFilters(filters.filters, RECEPTION_FILTERABLE_FIELDS);
+    applyReceptionFilters(query, filters);
 
-      columnFilters.forEach((filter, index) => {
-        const paramName = `colFilter${index}`;
-        if (filter.column === 'folio') {
-          query.andWhere(`CAST(tx.folio AS CHAR) LIKE :${paramName}`, {
-            [paramName]: `%${filter.value}%`,
-          });
-          return;
-        }
-
-        if (NUMERIC_COLUMN_SQL_MAP[filter.column]) {
-          const numericValue = Number(filter.value);
-          if (!Number.isNaN(numericValue)) {
-            query.andWhere(`${NUMERIC_COLUMN_SQL_MAP[filter.column]} = :${paramName}`, {
-              [paramName]: numericValue,
-            });
-          }
-          return;
-        }
-
-        if (filter.column === 'producerName') {
-          query.andWhere(`${normalizeSqlExpression(JSON_PRODUCER)} LIKE :${paramName}`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-          return;
-        }
-
-        if (filter.column === 'guideNumber') {
-          query.andWhere(`${normalizeSqlExpression(JSON_GUIDE)} LIKE :${paramName}`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-
-        if (filter.column === 'varieties') {
-          query.andWhere(`JSON_SEARCH(LOWER(tx.metadata), 'one', :${paramName}, NULL, '$.packs[*].varietyName') IS NOT NULL`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-
-        if (filter.column === 'formats') {
-          query.andWhere(`JSON_SEARCH(LOWER(tx.metadata), 'one', :${paramName}, NULL, '$.packs[*].formatName') IS NOT NULL`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-      });
-    }
-
-    if (filters?.search?.trim()) {
-      const normalizedSearch = `%${normalizeString(filters.search.trim())}%`;
-      query.andWhere(
-        `(${normalizeSqlExpression(JSON_PRODUCER)} LIKE :search OR ${normalizeSqlExpression(JSON_GUIDE)} LIKE :search OR CAST(tx.folio AS CHAR) LIKE :search OR ${normalizeSqlExpression('producer.dni')} LIKE :search)`,
-        { search: normalizedSearch }
-      );
-    }
-
-    const countResult = await query.clone().select('COUNT(*)', 'count').getRawOne<{ count: string | number }>();
-    const total = Number(countResult?.count ?? 0);
+    const totals = await computeReceptionsTotals(query);
+    const total = totals.receptions;
     const pages = Math.max(1, Math.ceil(total / limit));
 
     const sortExpression = SORT_SQL_MAP[sortBy] || 'tx.createdAt';
@@ -1685,6 +1723,7 @@ export async function getReceptionsGridData(
     const data = rawRows.map(formatReceptionRow);
 
     return {
+      totals,
       data,
       total,
       pages,
@@ -1720,62 +1759,7 @@ export async function getReceptionsExportData(filters?: ReceptionsGridFilters): 
 
     const query = buildReceptionsBaseQuery(dataSource);
 
-    if (filters?.filtration && filters.filters) {
-      const columnFilters = parseColumnFilters(filters.filters, RECEPTION_FILTERABLE_FIELDS);
-      columnFilters.forEach((filter, index) => {
-        const paramName = `exportFilter${index}`;
-
-        if (filter.column === 'folio') {
-          query.andWhere(`CAST(tx.folio AS CHAR) LIKE :${paramName}`, {
-            [paramName]: `%${filter.value}%`,
-          });
-          return;
-        }
-
-        if (NUMERIC_COLUMN_SQL_MAP[filter.column]) {
-          const numericValue = Number(filter.value);
-          if (!Number.isNaN(numericValue)) {
-            query.andWhere(`${NUMERIC_COLUMN_SQL_MAP[filter.column]} = :${paramName}`, {
-              [paramName]: numericValue,
-            });
-          }
-          return;
-        }
-
-        if (filter.column === 'producerName') {
-          query.andWhere(`${normalizeSqlExpression(JSON_PRODUCER)} LIKE :${paramName}`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-          return;
-        }
-
-        if (filter.column === 'guideNumber') {
-          query.andWhere(`${normalizeSqlExpression(JSON_GUIDE)} LIKE :${paramName}`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-
-        if (filter.column === 'varieties') {
-          query.andWhere(`JSON_SEARCH(LOWER(tx.metadata), 'one', :${paramName}, NULL, '$.packs[*].varietyName') IS NOT NULL`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-
-        if (filter.column === 'formats') {
-          query.andWhere(`JSON_SEARCH(LOWER(tx.metadata), 'one', :${paramName}, NULL, '$.packs[*].formatName') IS NOT NULL`, {
-            [paramName]: `%${normalizeString(filter.value)}%`,
-          });
-        }
-      });
-    }
-
-    if (filters?.search?.trim()) {
-      const normalizedSearch = `%${normalizeString(filters.search.trim())}%`;
-      query.andWhere(
-        `(${normalizeSqlExpression(JSON_PRODUCER)} LIKE :search OR ${normalizeSqlExpression(JSON_GUIDE)} LIKE :search OR CAST(tx.folio AS CHAR) LIKE :search OR ${normalizeSqlExpression('producer.dni')} LIKE :search)`,
-        { search: normalizedSearch }
-      );
-    }
+    applyReceptionFilters(query, filters);
 
     const sortExpression = SORT_SQL_MAP[sortBy] || 'tx.createdAt';
 

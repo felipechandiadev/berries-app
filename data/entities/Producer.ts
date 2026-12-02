@@ -39,7 +39,9 @@ export class Producer {
         onDelete: 'SET NULL',
     })
     @JoinColumn({ name: 'productiveUnitId' })
-    productiveUnit?: ProductiveUnit;
+    // Keep relation target class-based, but avoid emitting ProductiveUnit as
+    // design:type: this entity and ProductiveUnit import each other.
+    productiveUnit?: { name?: string };
 
     @CreateDateColumn()
     createdAt!: Date;
