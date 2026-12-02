@@ -39,6 +39,8 @@ interface PalletPickerProps {
   twoColumnCards?: boolean;
 }
 
+const PALLETS_PER_PAGE = 12;
+
 const sumTrays = (values: Record<number, LineValues>, excludeId?: number) =>
   Object.entries(values).reduce((acc, [key, line]) => {
     const palletId = Number(key);
@@ -62,6 +64,8 @@ const PalletPicker: React.FC<PalletPickerProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [pallets, setPallets] = useState<PalletAvailabilitySummary[]>([]);
   const [selectedMap, setSelectedMap] = useState<Record<number, LineValues>>({});
+  const [idFilter, setIdFilter] = useState('');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let isMounted = true;
@@ -103,7 +107,24 @@ const PalletPicker: React.FC<PalletPickerProps> = ({
 
   useEffect(() => {
     setSelectedMap({});
+    setIdFilter('');
+    setPage(1);
   }, [trayId]);
+
+  // Más nuevos primero (ID descendente), filtrados por número de pallet.
+  const visiblePallets = useMemo(() => {
+    const term = idFilter.trim();
+    return [...pallets]
+      .sort((a, b) => b.id - a.id)
+      .filter((pallet) => (term ? String(pallet.id).includes(term) : true));
+  }, [pallets, idFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(visiblePallets.length / PALLETS_PER_PAGE));
+  const currentPage = Math.min(page, totalPages);
+  const pagePallets = useMemo(
+    () => visiblePallets.slice((currentPage - 1) * PALLETS_PER_PAGE, currentPage * PALLETS_PER_PAGE),
+    [visiblePallets, currentPage]
+  );
 
   useEffect(() => {
     setSelectedMap((prev) => {
@@ -312,6 +333,43 @@ const PalletPicker: React.FC<PalletPickerProps> = ({
       ) : pallets.length === 0 ? (
         <p className="mt-4 text-sm text-gray-500">No hay pallets disponibles para asignar bandejas.</p>
       ) : (
+        <>
+        <div className="mt-3 flex items-center gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={idFilter}
+            onChange={(e) => {
+              setIdFilter(e.target.value.replace(/\D/g, ''));
+              setPage(1);
+            }}
+            placeholder="Buscar pallet por N°"
+            aria-label="Buscar pallet por número"
+            className="w-full rounded-md border border-border bg-white px-3 py-1.5 text-sm"
+            data-test-id="pallet-id-filter"
+          />
+          {idFilter ? (
+            <button
+              type="button"
+              onClick={() => {
+                setIdFilter('');
+                setPage(1);
+              }}
+              className="shrink-0 rounded-md border border-border px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+            >
+              Limpiar
+            </button>
+          ) : null}
+        </div>
+        {selectedEntries.length > 0 ? (
+          <p className="mt-2 text-xs text-primary">
+            {selectedEntries.length} pallet{selectedEntries.length === 1 ? '' : 's'} seleccionado
+            {selectedEntries.length === 1 ? '' : 's'}
+          </p>
+        ) : null}
+        {visiblePallets.length === 0 ? (
+          <p className="mt-4 text-sm text-gray-500">No hay pallets que coincidan con el N° ingresado.</p>
+        ) : null}
         <div
           className={
             twoColumnCards
@@ -319,7 +377,7 @@ const PalletPicker: React.FC<PalletPickerProps> = ({
               : 'mt-4 space-y-3'
           }
         >
-          {pallets.map((pallet) => {
+          {pagePallets.map((pallet) => {
             const line = selectedMap[pallet.id];
             const assigned = line?.trays ?? 0;
             const isSelected = line !== undefined;
@@ -446,6 +504,30 @@ const PalletPicker: React.FC<PalletPickerProps> = ({
             );
           })}
         </div>
+        {visiblePallets.length > PALLETS_PER_PAGE ? (
+          <div className="mt-3 flex items-center justify-between gap-2 text-xs text-gray-600">
+            <button
+              type="button"
+              onClick={() => setPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage <= 1}
+              className="rounded-md border border-border px-3 py-1 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ‹ Anterior
+            </button>
+            <span>
+              Página {currentPage} de {totalPages} · {formatNumber(visiblePallets.length)} pallets
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage >= totalPages}
+              className="rounded-md border border-border px-3 py-1 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Siguiente ›
+            </button>
+          </div>
+        ) : null}
+        </>
       )}
       {/* Resumen por pallet: solo fuera del layout columnas (la card ya tiene la info). */}
       {!plain && !twoColumnCards && selectedEntries.length > 0 ? (
