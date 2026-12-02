@@ -8,6 +8,7 @@ import ProducerLedger from './ReportViews/ProducerLedger';
 import WarehouseStatus from './ReportViews/WarehouseStatus';
 import SettlementsAdvances from './ReportViews/SettlementsAdvances';
 import SalesClients from './ReportViews/SalesClients';
+import ReceptionsReport from './ReportViews/ReceptionsReport';
 
 interface ReportPreviewProps {
   selectedReport: ReportType;
@@ -27,6 +28,8 @@ export default function ReportPreview({ selectedReport, filters }: ReportPreview
         return <SettlementsAdvances filters={filters} />;
       case 'sales-clients':
         return <SalesClients filters={filters} />;
+      case 'receptions':
+        return <ReceptionsReport />;
       default:
         return (
           <div className="flex h-full items-center justify-center">

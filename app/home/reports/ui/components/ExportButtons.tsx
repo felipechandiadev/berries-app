@@ -11,6 +11,8 @@ interface ExportButtonsProps {
   /** Ref to the on-screen report body (KPIs, charts, tables). Printed as-is via browser dialog. */
   printContentRef?: RefObject<HTMLElement | null>;
   onRefresh?: () => void;
+  /** Reemplaza la exportación genérica a Excel (ej. reportes con hojas propias). */
+  onExcelExport?: () => void;
 }
 
 function flattenScalars(obj: any, prefix = ''): Record<string, unknown> {
@@ -41,6 +43,7 @@ export default function ExportButtons({
   filename,
   title,
   printContentRef,
+  onExcelExport,
 }: ExportButtonsProps) {
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [printHtml, setPrintHtml] = useState('');
@@ -57,6 +60,15 @@ export default function ExportButtons({
   };
 
   const exportToExcel = () => {
+    if (onExcelExport) {
+      try {
+        onExcelExport();
+      } catch (error) {
+        console.error('Error exporting to Excel:', error);
+        alert('Error al exportar Excel.');
+      }
+      return;
+    }
     try {
       const workbook = XLSX.utils.book_new();
       const summaryData = flattenScalars(data);
