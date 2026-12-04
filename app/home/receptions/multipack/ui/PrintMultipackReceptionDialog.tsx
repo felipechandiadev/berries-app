@@ -98,7 +98,6 @@ const PrintMultipackReceptionDialog: React.FC<PrintMultipackReceptionDialogProps
 
   const handlePrintOptionsChange = useCallback((next: ReceptionPrintOptions) => {
     setPrintOptions(next);
-    saveReceptionPrintOptions(next);
   }, []);
 
   const palletLines = useMemo(() => aggregatePalletLines(packs), [packs]);
@@ -391,7 +390,13 @@ const PrintMultipackReceptionDialog: React.FC<PrintMultipackReceptionDialogProps
     },
   ];
 
+  // Persist only the configuration actually used when printing.
+  const handleBeforePrint = useCallback(() => {
+    saveReceptionPrintOptions(printOptions);
+  }, [printOptions]);
+
   const handlePrintTicket = useCallback(async () => {
+    saveReceptionPrintOptions(printOptions);
     const bytes = await buildMultipackReceptionTicketEscPos(
       data,
       receptionTransactionId,
@@ -409,6 +414,7 @@ const PrintMultipackReceptionDialog: React.FC<PrintMultipackReceptionDialogProps
       size="sm"
       contentClassName="bg-white"
       printLabel="Imprimir recepción"
+      onBeforePrint={handleBeforePrint}
       onPrintTicket={handlePrintTicket}
       ticketLabel="Ticket USB"
       controls={

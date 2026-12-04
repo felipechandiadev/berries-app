@@ -101,7 +101,6 @@ const PrintReceptionDialog: React.FC<PrintReceptionDialogProps> = ({
 
   const handlePrintOptionsChange = useCallback((next: ReceptionPrintOptions) => {
     setPrintOptions(next);
-    saveReceptionPrintOptions(next);
   }, []);
 
   const palletLines = useMemo(() => aggregatePalletLines(packs), [packs]);
@@ -328,7 +327,13 @@ const PrintReceptionDialog: React.FC<PrintReceptionDialogProps> = ({
     }
   `;
 
+  // Persist only the configuration actually used when printing.
+  const handleBeforePrint = useCallback(() => {
+    saveReceptionPrintOptions(printOptions);
+  }, [printOptions]);
+
   const handlePrintTicket = useCallback(async () => {
+    saveReceptionPrintOptions(printOptions);
     const bytes = await buildReceptionTicketEscPos(
       data,
       receptionTransactionId,
@@ -346,7 +351,10 @@ const PrintReceptionDialog: React.FC<PrintReceptionDialogProps> = ({
       size="sm"
       contentClassName="bg-white"
       printLabel="Imprimir recibo"
-      onBeforePrint={onClose}
+      onBeforePrint={() => {
+        handleBeforePrint();
+        onClose();
+      }}
       printStyles={thermalPrintStyles}
       onPrintTicket={handlePrintTicket}
       ticketLabel="Ticket USB"
