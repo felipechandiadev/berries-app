@@ -47,6 +47,7 @@ export {
   getDefaultReceptionPrintOptions,
   loadReceptionPrintOptions,
   saveReceptionPrintOptions,
+  summarizePricePerKg,
   PRINT_PROFILE_LABELS,
 } from './printOptions';
 export type {

@@ -6,6 +6,7 @@ import type { TrayDevolutionItem } from './TrayDevolutionContainer';
 import { Currency } from '@/data/entities/Variety';
 import {
   aggregatePalletLines,
+  summarizePricePerKg,
   buildReceptionTicketEscPos,
   getDefaultReceptionPrintOptions,
   loadReceptionPrintOptions,
@@ -282,6 +283,20 @@ const PrintReceptionDialog: React.FC<PrintReceptionDialogProps> = ({
       });
     }
 
+    if (printOptions.showPricePerKg) {
+      summarizePricePerKg(packs).forEach(({ currency, min, max }) => {
+        const cur = currency === 'USD' ? Currency.USD : Currency.CLP;
+        rows.push({
+          key: `pricePerKg-${currency}`,
+          label: 'Precio/kg',
+          value:
+            min === max
+              ? formatCurrency(min, cur)
+              : `${formatCurrency(min, cur)} - ${formatCurrency(max, cur)}`,
+        });
+      });
+    }
+
     if (printOptions.showPrices) {
       rows.push({
         key: 'totalClp',
@@ -305,7 +320,7 @@ const PrintReceptionDialog: React.FC<PrintReceptionDialogProps> = ({
     }
 
     return rows;
-  }, [receptionMetadata, totals, totalTraysReturned, currencyBreakdown, printOptions.showPrices, printOptions.showTrayDevolutions]);
+  }, [receptionMetadata, totals, totalTraysReturned, currencyBreakdown, printOptions.showPrices, printOptions.showPricePerKg, printOptions.showTrayDevolutions, packs]);
 
   // Estilos específicos para impresión en papel térmico de 80mm
   const thermalPrintStyles = `

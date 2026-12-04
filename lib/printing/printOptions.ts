@@ -11,6 +11,8 @@ export interface ReceptionPrintOptions {
   showPallets: boolean;
   showPackDetails: boolean;
   showPrices: boolean;
+  /** Price per kg line inside the Resumen block (independent from showPrices). */
+  showPricePerKg: boolean;
   showTrayDevolutions: boolean;
   showGuideDriver: boolean;
 }
@@ -32,6 +34,7 @@ const PROFILE_DEFAULTS: Record<
     showPallets: false,
     showPackDetails: false,
     showPrices: true,
+    showPricePerKg: true,
     showTrayDevolutions: true,
     showGuideDriver: false,
   },
@@ -40,6 +43,7 @@ const PROFILE_DEFAULTS: Record<
     showPallets: true,
     showPackDetails: true,
     showPrices: false,
+    showPricePerKg: false,
     showTrayDevolutions: true,
     showGuideDriver: true,
   },
@@ -48,6 +52,7 @@ const PROFILE_DEFAULTS: Record<
     showPallets: true,
     showPackDetails: true,
     showPrices: true,
+    showPricePerKg: true,
     showTrayDevolutions: true,
     showGuideDriver: true,
   },
@@ -77,6 +82,7 @@ export function loadReceptionPrintOptions(): ReceptionPrintOptions {
       showPallets: parsed.showPallets ?? base.showPallets,
       showPackDetails: parsed.showPackDetails ?? base.showPackDetails,
       showPrices: parsed.showPrices ?? base.showPrices,
+      showPricePerKg: parsed.showPricePerKg ?? base.showPricePerKg,
       showTrayDevolutions: parsed.showTrayDevolutions ?? base.showTrayDevolutions,
       showGuideDriver: parsed.showGuideDriver ?? base.showGuideDriver,
     };
@@ -92,6 +98,32 @@ export function saveReceptionPrintOptions(options: ReceptionPrintOptions): void 
   } catch {
     // ignore quota / private mode
   }
+}
+
+export interface PricePerKgSummary {
+  currency: string;
+  min: number;
+  max: number;
+}
+
+/** Price per kg of the packs, grouped by currency (min === max when uniform). */
+export function summarizePricePerKg(
+  packs: Array<{ price?: number | null; currency?: string | null }>
+): PricePerKgSummary[] {
+  const map = new Map<string, PricePerKgSummary>();
+  packs.forEach((pack) => {
+    const price = Number(pack.price ?? 0);
+    if (!Number.isFinite(price) || price <= 0) return;
+    const currency = String(pack.currency ?? 'CLP').toUpperCase();
+    const current = map.get(currency);
+    if (current) {
+      current.min = Math.min(current.min, price);
+      current.max = Math.max(current.max, price);
+    } else {
+      map.set(currency, { currency, min: price, max: price });
+    }
+  });
+  return Array.from(map.values());
 }
 
 export interface AggregatedPalletLine {

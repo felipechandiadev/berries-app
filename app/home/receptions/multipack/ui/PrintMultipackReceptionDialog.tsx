@@ -6,6 +6,7 @@ import type { TrayDevolutionItem } from '../../simple/ui/TrayDevolutionContainer
 import { Currency } from '@/data/entities/Variety';
 import {
   aggregatePalletLines,
+  summarizePricePerKg,
   buildMultipackReceptionTicketEscPos,
   getDefaultReceptionPrintOptions,
   loadReceptionPrintOptions,
@@ -234,8 +235,24 @@ const PrintMultipackReceptionDialog: React.FC<PrintMultipackReceptionDialogProps
       }
     ];
 
+    if (printOptions.showPricePerKg) {
+      const priceRows = summarizePricePerKg(packs).map(({ currency, min, max }) => {
+        const cur = currency === 'USD' ? Currency.USD : Currency.CLP;
+        return {
+          key: `pricePerKg-${currency}`,
+          label: 'Precio/kg',
+          value:
+            min === max
+              ? formatCurrency(min, cur)
+              : `${formatCurrency(min, cur)} - ${formatCurrency(max, cur)}`,
+        };
+      });
+      const returnedIdx = rows.findIndex((row) => row.key === 'traysReturned');
+      rows.splice(returnedIdx >= 0 ? returnedIdx : rows.length, 0, ...priceRows);
+    }
+
     return rows;
-  }, [packs, receptionMetadata, totalTraysReturned]);
+  }, [packs, receptionMetadata, totalTraysReturned, printOptions.showPricePerKg]);
 
   const totalToPayByCurrency = useMemo(() => {
     const clpTotal = packs
