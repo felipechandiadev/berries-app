@@ -2,6 +2,7 @@ import { EscPosEncoder } from './escpos';
 import { getPrintLogoRaster } from './logo';
 import {
   aggregatePalletLines,
+  summarizePricePerKg,
   getDefaultReceptionPrintOptions,
   type ReceptionPrintOptions,
 } from './printOptions';
@@ -83,6 +84,15 @@ const formatNumber = (value: number, decimals = 2) =>
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value ?? 0);
+
+const formatPricePerKgLines = (
+  packs: Array<{ price?: number; currency?: string | null }>
+): string[] =>
+  summarizePricePerKg(packs).map(({ currency, min, max }) =>
+    min === max
+      ? `Precio/kg: ${formatCurrency(min, currency)}`
+      : `Precio/kg: ${formatCurrency(min, currency)} - ${formatCurrency(max, currency)}`
+  );
 
 const formatCurrency = (value: number, currency: string | null | undefined) => {
   const code = String(currency ?? 'CLP').toUpperCase();
@@ -288,6 +298,9 @@ export async function buildReceptionTicketEscPos(
   if (meta.totalImpurities > 0) {
     enc.line(`Kg impurezas: ${formatNumber(meta.totalImpurities, 2)} kg`);
   }
+  if (options.showPricePerKg) {
+    formatPricePerKgLines(packs).forEach((line) => enc.line(line));
+  }
   if (options.showPrices) {
     enc.line(`Total CLP: ${formatCurrency(money.clp, 'CLP')}`);
     enc.line(`Total USD: ${formatCurrency(money.usd, 'USD')}`);
@@ -416,6 +429,9 @@ export async function buildMultipackReceptionTicketEscPos(
   );
   if (meta.totalImpurities > 0) {
     enc.line(`Impurezas: ${formatNumber(meta.totalImpurities)} kg`);
+  }
+  if (options.showPricePerKg) {
+    formatPricePerKgLines(packs).forEach((line) => enc.line(line));
   }
   if (options.showTrayDevolutions) {
     enc.line(`Bandejas devueltas: ${totalTraysReturned}`);

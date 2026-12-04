@@ -86,6 +86,13 @@ const PrintOptionsPanel: React.FC<PrintOptionsPanelProps> = ({ options, onChange
           data-test-id="print-opt-prices"
         />
         <Switch
+          label="Precio por kg (resumen)"
+          labelPosition="right"
+          checked={options.showPricePerKg}
+          onChange={(v) => setFlag('showPricePerKg', v)}
+          data-test-id="print-opt-price-per-kg"
+        />
+        <Switch
           label="Devolución bandejas"
           labelPosition="right"
           checked={options.showTrayDevolutions}
